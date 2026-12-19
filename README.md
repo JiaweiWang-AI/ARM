@@ -1,16 +1,47 @@
 # ARM: Asynchronous Reasoner-Memorizer
 
-[**Run ARM**](#python-quickstart) · [**Python API**](#use-arm-in-python) · [**Experiments**](#evaluation) · [**ARM-Plugin**](https://github.com/JiaweiWang-AI/ARM-Plugin) · [**Project**](https://jiaweiwang-ai.github.io/ARM/) · [**Citation**](#citation)
+[**Method**](#method) · [**Run ARM**](#python-quickstart) · [**Python API**](#use-arm-in-python) · [**Experiments**](#evaluation) · [**ARM-Plugin**](https://github.com/JiaweiWang-AI/ARM-Plugin) · [**Project**](https://jiaweiwang-ai.github.io/ARM/) · [**Citation**](#citation)
 
 **Memory in the Background: Asynchronous Reasoner-Memorizer Framework for Long-Horizon Agents** · KDD 2027
 
 Jiawei Wang, Mianjia Huang, Zheqi Lv, Yuquan Le, Junfeng Fang, Ziyuan Wang, Qiwei Ma, Shaozu Yuan, Xueqi Li, Zhe Quan, Tat-Seng Chua
 
-ARM gives language agents memory across sessions. The **Reasoner** answers your prompt while the **Memorizer** updates long-term memory in the background. Both use your configured model. No ARM weights are required.
+ARM gives language agents persistent memory for long-running tasks and across sessions.
 
-**For Codex CLI or Claude Code**, [install ARM-Plugin](#coding-agent-plugin) directly in your project. It runs independently of the Python implementation.
+<a name="how-arm-works"></a>
+
+## Method
+
+### Reasoning–Memory Decoupling
+
+Task reasoning and memory maintenance compete for limited space when they share a context. In ARM, the **Reasoner** acts and answers in the foreground. The **Memorizer** maintains memory in a separate context, so the Reasoner can continue while updates are pending. A deterministic **Harness** logs interactions, checks proposed updates, and passes memory changes to the Reasoner.
+
+[![Figure 2. The Reasoner answers a weather request while the Memorizer builds source-linked memories in the background.](assets/arm-architecture.png)](assets/arm-architecture.png)
+
+*Figure 2. The Reasoner looks up the travel destination, checks the weather, and answers the user (①). The Harness records each interaction, including the weather tool’s response, `Sunny` (②). [Try the interactive demo](https://jiaweiwang-ai.github.io/ARM/#playground).*
+
+### Hierarchical Memory
+
+| Layer | What it stores | Who can read it |
+| --- | --- | --- |
+| Trajectory | Chronological observations and actions | Both agents |
+| Episodic memory | Append-only event summaries linked to the original trajectory | Both agents |
+| Semantic memory | Source-linked facts with statuses such as active or superseded | Both agents |
+| Working memory | The Reasoner’s task history, recent changes, and retrieved evidence | Reasoner |
+
+### Runtime Modules
+
+**③–④ [Incremental Compression](src/memorizer_agent/agents/sessions.py)**. The Memorizer uses the [memory skill](skills/memorizer-memory/SKILL.md) to turn new interactions into episodes. It then proposes facts or revises their status. In Figure 2, the request and lookup episodes support the fact that the destination is sunny.
+
+**⑤ [Provenance Verification](skills/memorizer-memory/scripts/gate.py)**. The Harness checks the structure of each update and verifies that its evidence references resolve. Only updates that pass these checks are committed.
+
+**⑥ [Delta Synchronization](src/memorizer_agent/runtime/context.py)**. The Harness sends only changed semantic entries to working memory for later reasoning steps. The Reasoner can retrieve the supporting episodes and original records as needed.
 
 ## Python quickstart
+
+Both agents use your configured model. No ARM weights are required.
+
+**For Codex CLI or Claude Code**, [install ARM-Plugin](#coding-agent-plugin) directly in your project. It runs independently of the Python implementation.
 
 Install [uv](https://docs.astral.sh/uv/) and [ripgrep](https://github.com/BurntSushi/ripgrep#installation). ARM requires Python 3.11+ and this example uses 3.13. From a Zenodo ZIP, run only the last line in the folder containing `pyproject.toml`.
 
@@ -56,18 +87,6 @@ The background write can finish after the reply. Repeat the check until an activ
 **Second session.** Type `exit` in the first terminal, then restart with `uv run --frozen arm`. Ask `What is the nightly build for Project Atlas called? Reply with just the name.` Expect **Marigold**.
 
 [Inspect memory](USAGE.md#inspect-a-session) · [Troubleshooting](USAGE.md#troubleshooting) · [Connect a LangChain agent](USAGE.md#python-integration)
-
-## How ARM works
-
-[![Figure 2. The Reasoner answers a weather request while the Memorizer builds source-linked memories in the background.](assets/arm-architecture.png)](assets/arm-architecture.png)
-
-*Figure 2. The Harness records each turn, checks evidence links and passes updates to the Reasoner. [Walk through the weather example](https://jiaweiwang-ai.github.io/ARM/#playground).*
-
-| Component | What happens in the Atlas example |
-| --- | --- |
-| [Incremental compression](src/memorizer_agent/agents/sessions.py) | The Memorizer uses the [memory skill](skills/memorizer-memory/SKILL.md) to turn new interactions into episodes and reusable facts. |
-| [Provenance verification](skills/memorizer-memory/scripts/gate.py) | The Harness checks the links from fact `S-0001` to episode `E-0001` and from the episode to trajectory line 1. |
-| [Delta synchronization](src/memorizer_agent/runtime/context.py) | The latest semantic changes enter working memory. The Reasoner can look up the original evidence. |
 
 ## Use ARM in Python
 
