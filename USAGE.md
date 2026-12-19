@@ -1,6 +1,6 @@
 # ARM Python examples
 
-[Overview](README.md) · [Trace one fact](#trace-one-fact) · [Live session](#live-session) · [Python integration](#python-integration) · [Evaluation](#evaluation)
+[Overview](README.md) · [Trace one fact](#trace-one-fact) · [Live session](#live-session) · [Python integration](#python-integration) · [Evaluation](REPRODUCING.md) · [Coding agent plugin](https://github.com/JiaweiWang-AI/ARM-Plugin#first-install)
 
 ## Python quickstart
 
@@ -8,18 +8,18 @@ Follow the [installation steps](README.md#python-quickstart) first. Run the exam
 
 ## Trace one fact
 
-**No API key required.** Start with no model in the environment or `.env`. This example records a user instruction, then calls the same memory commands the Memorizer uses. You supply the fact so you can inspect each write. The temporary workspace keeps line numbers and IDs predictable.
+**No API key required.** This example disables the model, records one instruction and calls the same memory commands the Memorizer uses. You supply the fact so you can inspect each write. The temporary workspace keeps line numbers and IDs predictable.
 
 ```bash
 work=$(mktemp -d)
-printf 'Use uv run pytest for tests.\nexit\n' | uv run --frozen arm --workspace "$work"
+printf 'Use uv run pytest for tests.\nexit\n' | MEMORIZER_MODEL='' uv run --frozen arm --workspace "$work"
 
-memory() { uv run --frozen python skills/memorizer-memory/scripts/memory.py "$@" --workspace "$work"; }
-memory inspect
-memory stage-episode --content "The user chose uv run pytest." --evidence trajectory.jsonl:L1
-memory commit
-memory stage-semantic --content "Run tests with uv run pytest." --episode E-0001 --status active
-memory commit
+arm_memory_command() { uv run --frozen python skills/memorizer-memory/scripts/memory.py "$@" --workspace "$work"; }
+arm_memory_command inspect
+arm_memory_command stage-episode --content "The user chose uv run pytest." --evidence trajectory.jsonl:L1
+arm_memory_command commit
+arm_memory_command stage-semantic --content "Run tests with uv run pytest." --episode E-0001 --status active
+arm_memory_command commit
 uv run --frozen arm --workspace "$work" show-memories
 ```
 
@@ -27,7 +27,7 @@ Look for `E-0001` citing trajectory line 1 and `S-0001` citing `E-0001`. The two
 
 ## Live session
 
-The live CLI starts a Reasoner and a background Memorizer. Use an isolated environment. Agents can run local shell commands, read files and inherit environment variables. Model requests can transmit conversation content and incur charges.
+Install [ripgrep](https://github.com/BurntSushi/ripgrep#installation) for the search commands in the agent prompts. The live CLI starts a Reasoner and a background Memorizer. Use an isolated environment. Agents can run local shell commands, read files and inherit environment variables. Model requests can transmit conversation content and incur charges.
 
 Provide `OPENAI_API_KEY` through your environment. Choose a tool-capable model supported by your account. For a compatible endpoint, set `OPENAI_BASE_URL` as well.
 
@@ -38,7 +38,7 @@ uv run --frozen arm --workspace ../arm-live
 
 1. Say “For this project we run tests with `make test`.” Check the memory file in a second terminal.
 2. Once recorded, say “We have switched to `uv run pytest`. The old command is obsolete.” Allow time for the background update.
-3. Type `exit`, restart with the same workspace and ask “How do I run tests?” Check both the answer and the saved sources. The model decides what to retain.
+3. Type `exit`, restart with the same workspace and ask “How do I run tests?” Check both the answer and the saved sources. The model decides what to retain. Check `../arm-live/memory/Memories.md` before ending the first session. Stopping the loop can leave work pending.
 
 ## Inspect a session
 
@@ -112,36 +112,20 @@ The [interactive runtime](src/memorizer_agent/agents/sessions.py) records a traj
 
 ## Evaluation
 
-Start with the [live model settings](#live-session). Obtain the datasets from [LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/longmemeval). Save the JSON files at the paths below or adjust `--dataset`. Each example selects one sample, which can include many sessions and model calls.
+Follow the [reproduction guide](REPRODUCING.md) from the repository root. Start with the data check. A single sample can involve many model calls.
 
 ### LoCoMo
 
-```bash
-uv run --frozen python -m eval.locomo.run \
-  --dataset ../datasets/locomo10.json \
-  --run-name locomo-test --output-dir ../arm-results --limit 1
-```
-
-The [runner](eval/locomo/run.py) reports token F1 and BLEU-1. For exact comparisons, check the [upstream category and stemming rules](https://github.com/snap-research/locomo/blob/main/task_eval/evaluation.py) against [this implementation](eval/common.py). Categories default to `1,2,3,4`. Use `--sample-ids` or `--categories` to narrow the run.
+[Get the data and run the LoCoMo evaluation](REPRODUCING.md#locomo). One sample is a conversation and all selected questions about it.
 
 ### LongMemEval
 
-```bash
-uv run --frozen python -m eval.longmemeval.run \
-  --dataset ../datasets/longmemeval_s_cleaned.json \
-  --run-name long-test --output-dir ../arm-results --limit 1
-```
-
-The [runner](eval/longmemeval/run.py) uses a [binary judge prompt](eval/longmemeval/prompts.py) across question types. The [upstream scorer](https://github.com/xiaowu0162/LongMemEval/blob/main/src/evaluation/evaluate_qa.py) has separate rules for some types, including a tolerance of one day for counts in temporal reasoning. Specify `--judge-model` to override the default agent model. Use `--question-ids` or `--question-types` to select questions.
+[Choose the split and run LongMemEval](REPRODUCING.md#longmemeval). Each sample contains one question with its history. Table 9 uses the M split.
 
 ### Inspect results
 
-Look for `summary.json`, `samples/` and `workspaces/` under `../arm-results/<benchmark>/<run-name>/`. Check the selected IDs, stored evidence, predictions and [scoring rules](eval/common.py) before interpreting a score. Keep data, model outputs and debug logs private.
-
-Remove `--limit 1` for a full run. Use a fresh `--run-name` when settings or data change. Use `--resume` only to continue an identical configuration. Both modules accept `--help`, `--model`, `--session-batch-size` and `--qa-workers`.
+[Read predictions, inspect memory and compare scores](REPRODUCING.md#compare-with-the-paper). Keep the run directory private.
 
 ### Evaluation scope
 
-Both runners build memory from the supplied history before answering questions independently. Record the exact model, judge, provider settings, dataset version and command for your run. The defaults alone do not specify all decoding settings used in the paper.
-
-The release covers the core implementation and these two ARM runners. It excludes the original logs, baseline and ablation sweeps, AgentMemoryBench streaming timings, cumulative H5–H100 runs and fixed-question repeat-judge experiments. A one-sample run checks the pipeline. It cannot reproduce the full [paper results](https://jiaweiwang-ai.github.io/ARM/#results).
+The research runners use fixed histories. See the [release scope](REPRODUCING.md#scope) for the paper experiments that need separate protocols and the [plugin examples](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md) for live harnesses.
