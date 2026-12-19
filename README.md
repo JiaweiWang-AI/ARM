@@ -1,63 +1,41 @@
-<h1 align="center">ARM: Asynchronous Reasoner-Memorizer</h1>
+# ARM: Asynchronous Reasoner-Memorizer
 
-<p align="center">
-  <strong>KDD 2027</strong> · Memory in the Background
-</p>
+**Memory in the Background: Asynchronous Reasoner-Memorizer Framework for Long-Horizon Agents** · KDD 2027
 
-<p align="center">
-  <a href="https://jiaweiwang-ai.github.io/ARM/">Project page</a> ·
-  <a href="https://jiaweiwang-ai.github.io/ARM/#playground">Interactive demo</a> ·
-  <a href="https://jiaweiwang-ai.github.io/ARM/#results">Results</a> ·
-  <a href="#citation">Cite the paper</a> ·
-  <a href="LICENSE">MIT license</a>
-</p>
+Jiawei Wang<sup>*</sup>, Mianjia Huang, Zheqi Lv, Yuquan Le, Junfeng Fang, Ziyuan Wang, Qiwei Ma, Shaozu Yuan, Xueqi Li<sup>*</sup>, Zhe Quan, Tat-Seng Chua<br>
+<sup>*</sup>Corresponding authors
 
-**ARM updates long-term memory in the background while an agent works.** The Reasoner handles the task, the Memorizer turns new interactions into events and facts, and the Harness checks source links before passing changes back to the Reasoner.
+[**Project page**](https://jiaweiwang-ai.github.io/ARM/) · [**Interactive demo**](https://jiaweiwang-ai.github.io/ARM/#playground) · [**Results**](https://jiaweiwang-ai.github.io/ARM/#results) · [**Coding agent plugin**](https://github.com/JiaweiWang-AI/ARM-Plugin) · [**Citation**](#citation)
 
-[**Coding agent plugin**](#coding-agent-plugin) · [**Python quickstart**](#python-quickstart) · [**Evaluation**](#evaluation)
+ARM lets an agent keep working while a separate model updates its long-term memory. The **Reasoner** works on the current task. The **Memorizer** turns new interactions into events and facts. The **Harness** checks their source links and sends the Reasoner only what changed.
 
 [![Figure 2. The Reasoner acts on working memory, the Memorizer builds episodic and semantic memories from the trajectory, and the Harness verifies sources and synchronizes changes.](assets/arm-architecture.png)](assets/arm-architecture.png)
 
-*Figure 2 from the paper. Follow the six numbered steps in the [interactive demo](https://jiaweiwang-ai.github.io/ARM/#playground).*
+*Figure 2. Follow a weather query through the six steps in the [interactive demo](https://jiaweiwang-ai.github.io/ARM/#playground).*
 
-## Coding agent plugin
+## Getting started
 
-The [companion plugin](https://jiaweiwang-ai.github.io/ARM/#plugin) adds persistent memory to **Codex CLI**, **Claude Code**, and **DSH NEXT**. It requires **Node.js 22.15+** and runs independently of the Python code below.
+Use the [Python implementation](#python-quickstart) for research or the [plugin](#coding-agent-plugin) for an existing coding agent. They run independently.
 
-For **Codex CLI**, run these commands in a trusted project. This installs the [npm CLI](https://www.npmjs.com/package/@windki/arm-cli) and adds user-level hooks to `~/.codex/hooks.json`.
+### Coding agent plugin
+
+With Git, Node.js and npm installed, run these three lines in a trusted project to connect **Codex CLI**. We tested Node.js 24.24.0.
 
 ```bash
-npm install -g @windki/arm-cli@0.1.2
-arm install codex --no-ui
-arm ui --open --workspace .
+git clone https://github.com/JiaweiWang-AI/ARM-Plugin.git "$HOME/ARM-Plugin" &&
+npm --prefix "$HOME/ARM-Plugin" run setup &&
+node "$HOME/ARM-Plugin" install codex --scope workspace
 ```
 
-In **Settings**, choose the Memorizer model and provider, set the API key, and save. In Codex, use `/hooks` to review and approve the hooks.
+Keep the checkout in place. In the local dashboard, configure the Memorizer model and API key. Run `node "$HOME/ARM-Plugin" ui --open` if needed. In Codex, review the project hooks with `/hooks`. The configured provider may receive conversation excerpts.
 
-**Try it.** Tell your agent, “Our test command for this project is `uv run pytest`.” Once the decision appears in `.arm/memories.md`, open a new session in the same directory and ask, “How do we run tests here?”
+**Try it.** Tell Codex “We run tests with `uv run pytest`.” Once the decision appears in `.arm/memories.md`, open a new session in the same project and ask “How do I run the tests?”
 
-<details>
-<summary>Claude Code, DSH NEXT, status checks and uninstall</summary>
+[Claude Code and DSH NEXT](https://github.com/JiaweiWang-AI/ARM-Plugin#other-hosts) · [Upgrading and uninstalling](https://github.com/JiaweiWang-AI/ARM-Plugin#switching-from-an-earlier-install)
 
-Replace the second command above with the one for your host.
+### Python quickstart
 
-| Host | Install |
-| --- | --- |
-| Claude Code | `arm install claude --no-ui` |
-| Claude Code, current project only | `arm install claude --scope workspace --no-ui` |
-| DSH NEXT | `arm install dsh --profile desktop --no-ui` |
-
-For DSH NEXT, replace `desktop` with your profile name and reload the profile. For any host, add `--dry-run` to preview installation changes.
-
-In a second terminal, run `arm status --workspace .` to check the workspace. Once memory exists, use `arm verify --workspace .` to check its source links. To remove the Codex hooks, run `arm uninstall codex`.
-
-</details>
-
-Keep `.arm/` private. It can contain conversation details and settings. Both CLIs use the name `arm`, so run plugin commands outside the Python virtual environment.
-
-## Python quickstart
-
-Run the research implementation with **Python 3.11+** and [uv](https://docs.astral.sh/uv/). No plugin installation is needed.
+Install [uv](https://docs.astral.sh/uv/) and use Python 3.11 or later.
 
 ```bash
 git clone https://github.com/JiaweiWang-AI/ARM.git
@@ -65,102 +43,22 @@ cd ARM
 uv run arm --workspace ../arm-workspace
 ```
 
-**Without a model**, type `hello` to see `Reasoner placeholder: hello`, then `exit`. This checks the CLI and records the exchange without generating memories.
+With no model configured, type `hello` and then `exit`. The placeholder echoes your input and records the exchange. To generate memories, set `OPENAI_API_KEY` in your environment, add `MEMORIZER_MODEL=openai:gpt-4o-mini` to `.env` and rerun the last command.
 
-**For a live session**, set `OPENAI_API_KEY` in your environment and select a tool-capable model. Add a line like this to `.env` in the repository root, then rerun the last command.
+> The Python agents can execute shell commands and inherit environment variables. Use an isolated workspace with only the credentials this run needs.
 
-```dotenv
-MEMORIZER_MODEL=openai:gpt-4o-mini
-```
-
-For another OpenAI-compatible endpoint, set `OPENAI_BASE_URL` and replace `gpt-4o-mini` with your model ID.
-
-> [!IMPORTANT]
-> The Python agents can run local shell commands and inherit environment variables. Use an isolated environment with only the credentials needed for this run. Keep private data out of the workspace and use a fresh workspace for unrelated tasks.
-
-<details>
-<summary>Inspect a session or connect an existing Python agent</summary>
-
-```bash
-uv run arm --workspace ../arm-workspace doctor
-uv run arm --workspace ../arm-workspace show-memories
-```
-
-The workspace stores the raw interaction log in `data/trajectory/trajectory.jsonl`, the memory entries in `memory/Memories.md`, and semantic changes in `memory/diffs/latest.diff.md`.
-
-For a Python integration, supply an existing `my_agent` whose `invoke({"messages": [...]})` returns a dictionary with a `messages` list ending in an assistant response. Run from the repository root with the live model configured.
-
-```python
-from pathlib import Path
-from memorizer_agent.agents import sessions as arm
-from memorizer_agent.config import build_chat_model, load_config
-from memorizer_agent.paths import WorkspacePaths
-
-paths = WorkspacePaths(Path("../agent-workspace").resolve())
-paths.ensure()
-chat = arm.ReasonerSession(paths, agent=my_agent)
-model = build_chat_model(load_config())
-plugin = arm.create_background_memorizer_plugin(paths, model)
-loop = arm.BackgroundMemorizerLoop(plugin)
-loop.start()
-try:
-    while text := input("> "):
-        print(chat.ask(text))
-finally:
-    loop.stop()
-```
-
-Keep the loop running while the agent works. Stopping it does not guarantee that the last exchange has been processed.
-
-</details>
-
-## How ARM works
-
-Suppose your team switches its test command from `make test` to `uv run pytest`. ARM keeps the earlier decision for context while giving the agent the current command.
-
-| Memory layer | What happens in this example |
-| --- | --- |
-| Trajectory | Records both messages in order. |
-| Episodic | Links each decision to the conversation lines that support it. |
-| Semantic | Marks `make test` as superseded and `uv run pytest` as active. |
-| Working | Gives the Reasoner the new command and lets it look up why it changed. |
-
-In the [interactive runtime](src/memorizer_agent/agents/sessions.py), the Memorizer processes only new interactions. The [Harness](skills/memorizer-memory/scripts/gate.py) checks source links and commits events before the facts that cite them. The [context injector](src/memorizer_agent/runtime/context.py) passes semantic changes to the Reasoner.
+[Connect your own Python agent](USAGE.md#python-integration) · [Inspect stored memories](USAGE.md#inspect-a-session) · [How ARM works](USAGE.md#how-arm-works)
 
 ## Evaluation
 
-Configure a live model and place the [LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/longmemeval) JSON file in `../datasets/`. Each command selects **one sample**, which may include many sessions and incur API charges.
+The [evaluation guide](USAGE.md#evaluation) includes one-sample runs, dataset paths and scoring options.
 
-```bash
-uv run python -m eval.locomo.run \
-  --dataset ../datasets/locomo10.json \
-  --run-name locomo-test --output-dir ../arm-results --limit 1
-```
+| Dataset | Runner | Metrics |
+| --- | --- | --- |
+| [LoCoMo](https://github.com/snap-research/locomo) | [eval/locomo](eval/locomo/run.py) | Token F1 and BLEU-1 |
+| [LongMemEval](https://github.com/xiaowu0162/longmemeval) | [eval/longmemeval](eval/longmemeval/run.py) | Binary LLM-judge accuracy |
 
-```bash
-uv run python -m eval.longmemeval.run \
-  --dataset ../datasets/longmemeval_s_cleaned.json \
-  --run-name long-test --output-dir ../arm-results --limit 1
-```
-
-Both scripts build memory from the sample history before answering each question independently. The [LoCoMo runner](eval/locomo/run.py) reports token F1 and BLEU-1. The [LongMemEval runner](eval/longmemeval/run.py) reports binary LLM-judge accuracy. See the [scoring functions](eval/common.py) and [judge prompt](eval/longmemeval/prompts.py) for the exact rules.
-
-These are general ARM evaluation scripts. The full baseline suite, AgentMemoryBench streaming runner, cumulative-horizon experiments, and original logs are outside the scope of these scripts. See the [paper results](https://jiaweiwang-ai.github.io/ARM/#results) for those comparisons.
-
-<details>
-<summary>Options and output files</summary>
-
-| Scope | Options |
-| --- | --- |
-| Both | `--model`, `--session-batch-size`, `--qa-workers`, `--limit`, `--resume` |
-| LoCoMo | `--categories 1,2,3,4` (default), `--sample-ids` |
-| LongMemEval | `--question-types`, `--question-ids`, `--sample-workers`, `--judge-model` (defaults to the agent model) |
-
-Remove `--limit 1` for the full dataset and choose a new `--run-name`. Use `--resume` only with unchanged data and settings. Run either module with `--help` to see all options.
-
-The examples write `summary.json`, `samples/`, and `workspaces/` under `../arm-results/<benchmark>/<run-name>/`. If you omit `--output-dir`, the default is `eval/results/`. Keep outputs private, including trajectories, reference answers, model responses, and any additional logs enabled with `DEBUG=true`.
-
-</details>
+The [paper results](https://jiaweiwang-ai.github.io/ARM/#results) also cover baselines, streaming and cumulative horizons. Those runners and the original logs are outside this repository.
 
 ## Citation
 
