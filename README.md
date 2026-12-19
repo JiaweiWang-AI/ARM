@@ -1,18 +1,18 @@
 # ARM: Asynchronous Reasoner-Memorizer
 
-[**Run ARM**](#python-quickstart) · [**Python example**](#use-arm-in-python) · [**Method**](#how-arm-works) · [**Experiments**](#evaluation) · [**Reproduction guide**](REPRODUCING.md) · [**ARM-Plugin**](#coding-agent-plugin) · [**Project**](https://jiaweiwang-ai.github.io/ARM/) · [**Citation**](#citation)
+[**Run ARM**](#python-quickstart) · [**Python API**](#use-arm-in-python) · [**Experiments**](#evaluation) · [**ARM-Plugin**](https://github.com/JiaweiWang-AI/ARM-Plugin) · [**Project**](https://jiaweiwang-ai.github.io/ARM/) · [**Citation**](#citation)
 
 **Memory in the Background: Asynchronous Reasoner-Memorizer Framework for Long-Horizon Agents** · KDD 2027
 
 Jiawei Wang, Mianjia Huang, Zheqi Lv, Yuquan Le, Junfeng Fang, Ziyuan Wang, Qiwei Ma, Shaozu Yuan, Xueqi Li, Zhe Quan, Tat-Seng Chua
 
-ARM gives an agent persistent memory across conversations. The **Reasoner** answers your prompt while the **Memorizer** updates long-term memory in the background. Both use a language model you configure. There are no ARM weights to download.
+ARM gives language agents memory across sessions. The **Reasoner** answers your prompt while the **Memorizer** updates long-term memory in the background. Both use your configured model. No ARM weights are required.
 
-**Already using Codex CLI or Claude Code?** [Add ARM to your project in three commands](#coding-agent-plugin).
+**For Codex CLI or Claude Code**, [install ARM-Plugin](#coding-agent-plugin) directly in your project. It runs independently of the Python implementation.
 
 ## Python quickstart
 
-Install [uv](https://docs.astral.sh/uv/) and [ripgrep](https://github.com/BurntSushi/ripgrep#installation). ARM requires Python 3.11+. The example uses Python 3.13 and the committed dependency lockfile.
+Install [uv](https://docs.astral.sh/uv/) and [ripgrep](https://github.com/BurntSushi/ripgrep#installation). ARM requires Python 3.11+ and this example uses 3.13. From a Zenodo ZIP, run only the last line in the folder containing `pyproject.toml`.
 
 ```bash
 git clone https://github.com/JiaweiWang-AI/ARM.git
@@ -20,7 +20,7 @@ cd ARM
 uv sync --frozen --python 3.13
 ```
 
-Create a local `.env` in the repository root. Replace `your-api-key` with your key. This example uses [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) for both the Reasoner and the Memorizer.
+Create `.env` in the repository root from [`.env.example`](.env.example) and set your key. This example uses [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
 
 ```dotenv
 OPENAI_API_KEY=your-api-key
@@ -28,66 +28,55 @@ MEMORIZER_MODEL=openai:gpt-5.4-mini
 MEMORIZER_WORKSPACE=../arm-demo
 ```
 
-**Start ARM** from the repository root in an isolated environment. The agents can execute shell commands and send conversation data to the provider. API charges may apply. Keep `.env` and the workspace private.
+[Other models and providers](REPRODUCING.md#configure-models) · [Offline example without an API key](USAGE.md#trace-one-fact)
+
+**Start ARM** in an isolated environment. Agents can execute shell commands and send data to your provider. API charges may apply. Keep `.env` and your workspace private.
 
 ```bash
 uv run --frozen arm
 ```
 
-<details>
-<summary>Use a different model or endpoint</summary>
-
-- Use a Chat Completions endpoint with tool calling. Put each setting on its own line in `.env`. Set `OPENAI_BASE_URL` to the provider's API root and use its matching key. Omit the URL for OpenAI. If you copied [`.env.example`](.env.example), remove the example URL or replace it before running.
-- For an OpenAI-compatible endpoint, keep the `openai:` prefix. If your [Model Studio endpoint](https://www.alibabacloud.com/help/en/model-studio/compatibility-of-openai-with-dashscope) offers Qwen3.5-Plus as `qwen3.5-plus`, use `MEMORIZER_MODEL=openai:qwen3.5-plus`. Check the [paper settings](REPRODUCING.md#configure-models) before comparing scores.
-- Shell variables override `.env`. If you see `Reasoner placeholder`, check `MEMORIZER_MODEL` and restart ARM. For a key-free walkthrough, [trace a fact manually](USAGE.md#trace-one-fact).
-
-</details>
-
 ### Check memory across sessions
 
-**Session 1.** At the `>` prompt, enter `Remember that the nightly build for Project Atlas is called Marigold.`
+**First session.** At the `>` prompt, enter `Remember that the nightly build for Project Atlas is called Marigold.`
 
-Leave ARM open. In a second terminal, from the same checkout, run the command below. The background write can finish after the reply, so run the check again if the output is empty.
+Leave ARM open. In a second terminal in the same folder, check for the saved fact.
 
 ```bash
 uv run --frozen arm show-memories
 ```
 
-Check for an active fact and its supporting episode. The wording and IDs can vary.
+The background write can finish after the reply. Repeat the check until an active fact appears. Wording and IDs can vary.
 
 ```text
 [E-0001] The user named the Atlas nightly build Marigold. [Evidence: trajectory.jsonl:L1]
 [S-0001 active] The nightly build for Project Atlas is called Marigold. [Evidence: Memories.md:E-0001@L4]
 ```
 
-**Session 2.** Once the fact is saved, type `exit` in the first terminal. Run `uv run --frozen arm` again in the same workspace. Ask `What is the nightly build for Project Atlas called? Reply with just the name.` Expect **Marigold**.
+**Second session.** Type `exit` in the first terminal, then restart with `uv run --frozen arm`. Ask `What is the nightly build for Project Atlas called? Reply with just the name.` Expect **Marigold**.
 
-Run `uv run --frozen arm doctor` to see the workspace and memory skill paths. Use `--workspace PATH` before the subcommand to inspect a different workspace.
+[Inspect memory](USAGE.md#inspect-a-session) · [Troubleshooting](USAGE.md#troubleshooting) · [Connect a LangChain agent](USAGE.md#python-integration)
 
 ## How ARM works
 
 [![Figure 2. The Reasoner answers a weather request while the Memorizer builds source-linked memories in the background.](assets/arm-architecture.png)](assets/arm-architecture.png)
 
-*Figure 2. The Harness checks evidence links and sends memory updates to the Reasoner. [Step through the weather example](https://jiaweiwang-ai.github.io/ARM/#playground).*
+*Figure 2. The Harness records each turn, checks evidence links and passes updates to the Reasoner. [Walk through the weather example](https://jiaweiwang-ai.github.io/ARM/#playground).*
 
-### From a conversation to a memory
-
-| Memory | What it holds | Where to look |
-| --- | --- | --- |
-| Trajectory | The original user instruction and agent reply | `data/trajectory/trajectory.jsonl` |
-| Episodic | An event linked to the original turn, such as `E-0001` | `memory/Memories.md` |
-| Semantic | A fact with a status and supporting evidence, such as `S-0001` | `memory/Memories.md` |
-| Working | The current conversation, memory updates and retrieved evidence | [Reasoner session](src/memorizer_agent/agents/sessions.py) |
-
-### Method and code
-
-1. **Incremental compression.** The [background Memorizer](src/memorizer_agent/agents/sessions.py) processes new turns and proposes events, facts or corrections using the [memory skill](skills/memorizer-memory/SKILL.md).
-2. **Provenance verification.** The [Harness gate](skills/memorizer-memory/scripts/gate.py) validates structure and evidence links before committing updates. Follow `S-0001` to `E-0001` and then to line 1 of the trajectory.
-3. **Delta synchronization.** The [context injector](src/memorizer_agent/runtime/context.py) supplies the latest semantic changes from `memory/diffs/latest.diff.md`. The Reasoner can read individual episodes when it needs more detail.
+| Component | What happens in the Atlas example |
+| --- | --- |
+| [Incremental compression](src/memorizer_agent/agents/sessions.py) | The Memorizer uses the [memory skill](skills/memorizer-memory/SKILL.md) to turn new interactions into episodes and reusable facts. |
+| [Provenance verification](skills/memorizer-memory/scripts/gate.py) | The Harness checks the links from fact `S-0001` to episode `E-0001` and from the episode to trajectory line 1. |
+| [Delta synchronization](src/memorizer_agent/runtime/context.py) | The latest semantic changes enter working memory. The Reasoner can look up the original evidence. |
 
 ## Use ARM in Python
 
-Save this as `chat.py` in the repository root. Close the CLI first so only one process is writing to the workspace. Run `uv run --frozen python chat.py` with the same `.env`. Press Enter on an empty line to stop.
+The [CLI](src/memorizer_agent/cli.py) runs `ReasonerSession.ask()` in the foreground and `BackgroundMemorizerLoop` in a worker thread.
+
+<details>
+<summary>Run a Python chat loop with both agents</summary>
+
+Close the CLI first. Save the example as `chat.py` in the repository root and run `uv run --frozen python chat.py` with the same `.env`. Wait for pending writes, then press Enter on an empty line to stop.
 
 ```python
 from memorizer_agent.agents import sessions as arm
@@ -112,15 +101,15 @@ finally:
         raise loop.last_error
 ```
 
-Wait for pending writes before stopping. See the [LangChain integration](USAGE.md#python-integration) to use your own agent.
+</details>
 
 ## Evaluation
 
-[Download and verify the datasets](REPRODUCING.md#get-the-data) in `../datasets`. Both runners build memory from a fixed history and then answer questions independently. They use the model in `.env` by default. Even one sample can require many API calls.
+[Download and check the data](REPRODUCING.md#get-the-data) first. Both runners build memory from a fixed history before answering questions independently. The trials use your `.env` model and can make many API calls.
 
 ### LoCoMo
 
-The [LoCoMo runner](eval/locomo/run.py) reports token F1 and BLEU-1. This trial selects the 13 open-domain questions in the first conversation. [Tables 3 and 8](REPRODUCING.md#locomo) use all four categories.
+Run the 13 open-domain questions in the first conversation. [Tables 3 and 8](REPRODUCING.md#locomo) report F1 and BLEU-1 across four categories.
 
 ```bash
 uv run --frozen python -m eval.locomo.run \
@@ -130,7 +119,7 @@ uv run --frozen python -m eval.locomo.run \
 
 ### LongMemEval
 
-The [LongMemEval runner](eval/longmemeval/run.py) scores each answer with a binary LLM judge. This trial uses one question and its history from **S**. [Table 9](REPRODUCING.md#longmemeval) uses **M** with GPT-4o-mini.
+Try one question with its history from LongMemEval-S. [Table 9](REPRODUCING.md#longmemeval) reports LLM-judge accuracy on **LongMemEval-M**.
 
 ```bash
 uv run --frozen python -m eval.longmemeval.run \
@@ -138,44 +127,13 @@ uv run --frozen python -m eval.longmemeval.run \
   --output-dir ../arm-results --run-name long-demo
 ```
 
-<details>
-<summary>Model, selection and concurrency options</summary>
-
-| Option | Default | Purpose |
-| --- | --- | --- |
-| `--model` | `MEMORIZER_MODEL` | Set the model for both agents |
-| `--judge-model` | Agent model | Override the LongMemEval judge |
-| `--categories` / `--sample-ids` | `1,2,3,4` / all | Select LoCoMo categories or conversations |
-| `--question-types` / `--question-ids` | All supported | Select LongMemEval types or questions |
-| `--limit` | All samples | Cap the number of samples after filtering |
-| `--session-batch-size` | 1 | Sessions per memory update |
-| `--qa-workers` | 1 | Concurrent questions within a sample |
-| `--sample-workers` | 1 | Concurrent LongMemEval samples |
-| `--resume` | Off | Continue a run with identical data and settings |
-
-</details>
-
-### Results
-
-The examples write to `../arm-results/<benchmark>/<run-name>/`. Start with `summary.json`, then inspect a prediction and the evidence behind it.
-
-```text
-summary.json
-samples/<id>/sample.json
-samples/<id>/qa-0001-<question-id>.json
-workspaces/<id>/memory/Memories.md
-workspaces/<id>/data/trajectory/trajectory.jsonl
-```
-
-Use a fresh `--run-name` when changing settings. For troubleshooting, set `DEBUG=true` in `.env` before launching the runner. Logs can contain conversation data and model responses. Keep them private.
-
-[Compare scores with the paper](REPRODUCING.md#compare-with-the-paper) · [Check which experiments are covered](REPRODUCING.md#scope) · [View paper results](https://jiaweiwang-ai.github.io/ARM/#results)
+See `../arm-results/<benchmark>/<run-name>/summary.json` for the [question count and scores](REPRODUCING.md#compare-with-the-paper). [Full runs and paper settings](REPRODUCING.md) · [Experiment coverage](REPRODUCING.md#scope)
 
 ## Coding agent plugin
 
-[**ARM-Plugin**](https://github.com/JiaweiWang-AI/ARM-Plugin) adds project memory to an existing coding agent through hooks. Your agent keeps its model, tools and control loop. You can install it without the Python research environment.
+[ARM-Plugin](https://github.com/JiaweiWang-AI/ARM-Plugin) adds memory through project hooks. Your coding agent keeps its model, tools and control loop.
 
-With Git, Node.js 22.15+ and npm, run these commands **from the root of a trusted project**. For Claude Code, change `codex` to `claude` on the last line. Append `--dry-run` to preview the hook changes.
+With Git, Node.js 22.15+ and npm, run this in a **trusted project**. For Claude Code, change `codex` to `claude`. Add `--dry-run` to the last line to preview the hook changes.
 
 ```bash
 git clone https://github.com/JiaweiWang-AI/ARM-Plugin.git "$HOME/ARM-Plugin" &&
@@ -183,11 +141,9 @@ npm --prefix "$HOME/ARM-Plugin" run setup &&
 node "$HOME/ARM-Plugin" install codex --scope workspace
 ```
 
-1. Keep the plugin checkout in place. Configure the Memorizer model and API key in the [plugin dashboard](https://github.com/JiaweiWang-AI/ARM-Plugin#first-install). The provider may receive conversation excerpts and charge for requests. Keep `.arm/` and machine-specific hook paths out of commits.
-2. Restart the agent, review the hooks and tell it “We run tests with `uv run pytest`.”
-3. Once the fact appears in `.arm/memories.md`, open a new session in the same project and ask “How do we run tests?”
+Keep the checkout in place. [Configure the Memorizer](https://github.com/JiaweiWang-AI/ARM-Plugin#first-install), restart your agent and review the hooks (`/hooks` in Codex). Sending conversation excerpts to the model can incur charges.
 
-[Check a correction across sessions](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md#cross-session-check) · [Inspect memory](https://github.com/JiaweiWang-AI/ARM-Plugin#inspect-memory) · [Uninstall](https://github.com/JiaweiWang-AI/ARM-Plugin#switching-from-an-earlier-install)
+[Check recall](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md#cross-session-check) · [Connect a custom harness](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md#python-harness)
 
 ## Citation
 

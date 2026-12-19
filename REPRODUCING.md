@@ -2,7 +2,7 @@
 
 [ARM](README.md) · [Data](#get-the-data) · [LoCoMo](#locomo) · [LongMemEval](#longmemeval) · [Read scores](#compare-with-the-paper) · [Scope](#scope)
 
-Start with the LoCoMo data check. It takes a few megabytes and makes no model calls. The commands below run the ARM side of the quality comparisons in [the paper](https://jiaweiwang-ai.github.io/ARM/#results).
+Run the ARM quality evaluations for [Tables 3, 8 and 9](https://jiaweiwang-ai.github.io/ARM/#results). Start with the LoCoMo data check. It takes a few megabytes and makes no model calls.
 
 | Target | Input | Model in the paper | Compare |
 | --- | --- | --- | --- |
@@ -12,15 +12,12 @@ Start with the LoCoMo data check. It takes a few megabytes and makes no model ca
 
 ## Set up
 
-Use Bash, Git, [uv](https://docs.astral.sh/uv/), curl and [ripgrep](https://github.com/BurntSushi/ripgrep#installation). Run from the repository root. Keep the full checkout together, including the memory skill and both evaluation modules. The [research snapshot](https://github.com/JiaweiWang-AI/ARM/tree/d95498f8c38efed8a7c73bca80dbf39acb70c018) pins the Python code and lockfile used by this guide.
+Use Bash, curl and the [quickstart dependencies](README.md#python-quickstart). Keep `src/`, `skills/` and `eval/` together. Run everything from the folder containing `pyproject.toml`.
 
-```bash
-git clone https://github.com/JiaweiWang-AI/ARM.git
-cd ARM
-uv sync --frozen --python 3.13
-```
+- **Zenodo archive** · Extract the complete ZIP and run `uv sync --frozen --python 3.13`.
+- **GitHub** · Follow the [installation steps](README.md#python-quickstart). To match the archive, run `git checkout --detach <commit>` with the SHA in the Zenodo description before syncing. Record `git rev-parse HEAD`.
 
-To match the archived code, run `git switch --detach d95498f8c38efed8a7c73bca80dbf39acb70c018` in a fresh clone before `uv sync`. Keep this guide open in the browser. If you unpacked the research ZIP, run only the `uv sync` command in the directory containing `pyproject.toml`. For a key-free walkthrough of the memory store, [follow one fact from the transcript to a semantic memory](USAGE.md#trace-one-fact).
+[Trace a memory without a key](USAGE.md#trace-one-fact) or check the data first. You can configure your model afterwards.
 
 ## Get the data
 
@@ -28,7 +25,7 @@ Use a fresh `../datasets` directory. These links pin public data revisions so tw
 
 ### LoCoMo data
 
-[LoCoMo](https://github.com/snap-research/locomo) supplies ten conversations. The default categories include 1,540 questions across 272 sessions. They exclude adversarial questions.
+[LoCoMo](https://github.com/snap-research/locomo) supplies ten conversations. The default categories include 1,540 questions across 272 sessions. They exclude adversarial questions. The 1,380 questions in Table 5 belong to a separate AgentMemoryBench streaming evaluation.
 
 ```bash
 mkdir -p ../datasets
@@ -90,65 +87,57 @@ Expect 10 samples and 1,540 questions for LoCoMo, or 500 samples and 500 questio
 
 ## Configure models
 
-Live evaluation can incur substantial API costs. The agents can execute local commands and send conversation content to your provider. Use an isolated environment with only the required credentials. Keep data, workspaces and logs outside the repository.
+Use the [quickstart `.env`](README.md#python-quickstart). Run in isolation. Agents can execute commands and send data to your provider. Full runs can incur substantial costs. Keep workspaces, keys and logs private.
 
-Set `OPENAI_API_KEY` through your environment. For a compatible provider, also set `OPENAI_BASE_URL` to its API root. Use a chat model that supports tool calls. The example selects GPT-4o-mini for both agents and explicitly chooses a judge for LongMemEval.
+- For both agents, set `MEMORIZER_MODEL=openai:<model-id>` to a tool-capable Chat Completions model. For a compatible provider, set `OPENAI_BASE_URL` and its key in `OPENAI_API_KEY`. Use `--model` to override both agents for one evaluation.
+- **Table 3** used Qwen3.5-Plus via Alibaba Bailian and Claude Sonnet 4.5 via Yunwu, both with temperature 0 and thinking enabled. Use the model ID exposed by your endpoint, for example `MEMORIZER_MODEL=openai:qwen3.5-plus` if the ID is `qwen3.5-plus`. The [client](src/memorizer_agent/config.py) leaves these settings to the provider. Verify the effective settings for both backbones.
+- **Tables 8 and 9** used GPT-4o-mini via Yunwu (`MEMORIZER_MODEL=openai:gpt-4o-mini`). Label runs with other models separately. For Table 9 the judge defaults to the agent model. To change it, pass `--judge-model openai:<judge-id>` on the same endpoint. Record your choice because the paper does not identify the exact judge for this table.
 
-```bash
-export MEMORIZER_MODEL=openai:gpt-4o-mini
-export ARM_JUDGE=openai:gpt-4o-mini
-```
-
-- `--model` sets both the Reasoner and Memorizer. For Table 3, use the exact provider model ID with the `openai:` prefix on a compatible endpoint. The paper used temperature 0 and thinking enabled for both backbones. The [model client](src/memorizer_agent/config.py) leaves these settings to the provider. Verify them before comparing scores.
-- `ARM_JUDGE` is a shell variable passed to `--judge-model` below. The judge shares the endpoint and credentials. The paper does not specify its exact model for Table 9. Record your choice.
-- For each run save the code revision, input hash, exact command, provider, model versions, decoding settings and date. The summary omits some of these. Never store keys in the run notes.
+Save the code revision, input hash, command, provider, model versions, decoding settings and date. Use a fresh `--run-name` for each run. The trials below are the same as in the README, so run them only once.
 
 ## LoCoMo
 
-One sample is an entire conversation. The first, `conv-26`, has 19 sessions and 152 eligible questions. For a smaller trial, add `--categories 3`. This narrows the first run to 13 questions.
+`--limit 1` selects one conversation. The first, `conv-26`, contains 19 sessions and 152 eligible questions. Adding `--categories 3` selects its 13 open-domain questions.
 
 ```bash
 uv run --frozen python -m eval.locomo.run \
-  --dataset ../datasets/locomo10.json --model "$MEMORIZER_MODEL" \
-  --output-dir ../arm-results --run-name locomo-trial --limit 1
+  --dataset ../datasets/locomo10.json --categories 3 --limit 1 \
+  --output-dir ../arm-results --run-name locomo-demo
 ```
 
 <details>
 <summary>Full LoCoMo run for Table 8 or one backbone in Table 3</summary>
 
-Check your model and budget first. Choose a new run name for every backbone.
+Set the model for the target table first. This evaluates 1,540 questions across ten conversations.
 
 ```bash
 uv run --frozen python -m eval.locomo.run \
-  --dataset ../datasets/locomo10.json --model "$MEMORIZER_MODEL" \
-  --categories 1,2,3,4 --output-dir ../arm-results --run-name locomo-full-01
+  --dataset ../datasets/locomo10.json --categories 1,2,3,4 \
+  --output-dir ../arm-results --run-name locomo-full-01
 ```
 
 </details>
 
-Use `--sample-ids` to select conversations. The [LoCoMo runner](eval/locomo/run.py) uses [normalized token overlap](eval/common.py). Check the [upstream scoring code](https://github.com/snap-research/locomo/blob/main/task_eval/evaluation.py) when comparing other implementations. Stemming and category-specific scoring can change the result.
+Use `--sample-ids` to select conversations, for example `--sample-ids conv-26`. The [LoCoMo runner](eval/locomo/run.py) uses [normalized token overlap](eval/common.py). When comparing with the [upstream scorer](https://github.com/snap-research/locomo/blob/main/task_eval/evaluation.py), check stemming and category-specific rules.
 
 ## LongMemEval
 
-Each sample contains one question and its full history. Set `split=m` below for the Table 9 input. The first M question alone includes 482 sessions. Review the number of model calls and costs on a trial before scaling up.
+`--limit 1` selects one question and its entire history. The first S question has 53 sessions. The first M question has 482. Start with S to gauge the workload.
 
 ```bash
-split=s
 uv run --frozen python -m eval.longmemeval.run \
-  --dataset "../datasets/longmemeval_${split}_cleaned.json" \
-  --model "$MEMORIZER_MODEL" --judge-model "$ARM_JUDGE" \
-  --output-dir ../arm-results --run-name "long-${split}-trial" --limit 1
+  --dataset ../datasets/longmemeval_s_cleaned.json --limit 1 \
+  --output-dir ../arm-results --run-name long-demo
 ```
 
 <details>
 <summary>Full LongMemEval-M run for Table 9</summary>
 
-Download and check M first. This runs all 500 questions with long histories and can be expensive.
+Download and verify M first. This evaluates 500 questions with long histories.
 
 ```bash
 uv run --frozen python -m eval.longmemeval.run \
   --dataset ../datasets/longmemeval_m_cleaned.json \
-  --model "$MEMORIZER_MODEL" --judge-model "$ARM_JUDGE" \
   --output-dir ../arm-results --run-name long-m-full-01
 ```
 
@@ -156,15 +145,29 @@ uv run --frozen python -m eval.longmemeval.run \
 
 Use `--question-ids` or `--question-types` for subsets. The [runner](eval/longmemeval/run.py) makes one binary [judge call](eval/longmemeval/prompts.py) per answer. The [upstream evaluator](https://github.com/xiaowu0162/LongMemEval/blob/main/src/evaluation/evaluate_qa.py) has additional type-specific rules, including a one-day tolerance for certain temporal questions.
 
+## Runner options
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--model` | `MEMORIZER_MODEL` | Set the model for both agents |
+| `--judge-model` | Agent model | Override the LongMemEval judge |
+| `--categories` / `--sample-ids` | `1,2,3,4` / all | Select LoCoMo categories or conversations |
+| `--question-types` / `--question-ids` | All supported | Select LongMemEval types or questions |
+| `--limit` | All samples | Cap the number of samples after filtering |
+| `--session-batch-size` | 1 | Sessions per memory update |
+| `--qa-workers` | 1 | Concurrent questions within a sample |
+| `--sample-workers` | 1 | Concurrent LongMemEval samples |
+| `--resume` | Off | Continue a run with identical data and settings |
+
 ## Compare with the paper
 
-Open `../arm-results/<benchmark>/<run-name>/`. Keep `--session-batch-size 1` and `--qa-workers 1` at their defaults for the examples. LongMemEval also defaults to one sample worker. Use `--resume` only for an interrupted run with identical settings. Completed samples are reused without rechecking the model.
+Open `../arm-results/<benchmark>/<run-name>/`. For the trials, look in `locomo/locomo-demo/` or `longmemeval/long-demo/` under `../arm-results/`. After an interruption, repeat the original command with `--resume`. Keep the same data and settings. The runner reuses saved predictions without checking the model.
 
 | File | Check |
 | --- | --- |
 | `summary.json` | `sample_count` counts histories. `overall.total` counts evaluated questions. |
 | `samples/<id>/sample.json` | Inspect `session_count`, `memory_lines`, predictions, references and per-question scores. |
-| `workspaces/<id>/memory/Memories.md` | Follow the evidence back to the transcript. An agent can finish a window without saving any facts. |
+| `workspaces/<id>/memory/Memories.md` | Follow evidence to `workspaces/<id>/data/trajectory/trajectory.jsonl`. If nothing was saved, the memory file can be absent. |
 
 The summaries report fractions. Multiply by 100 for paper units. For LoCoMo, print the groups in paper order and compare the relevant **ARM** row. Here are the counts for the default four categories.
 
@@ -226,11 +229,11 @@ for path in summaries:
 PY
 ```
 
-- **Table 8** reports the equal-weight average of the four category F1 scores in the text. The published values 40.6, 30.6, 39.5 and 30.2 give 35.2. The runner's `overall.mean_f1` weights each question equally.
+- **Table 8** reports the equal-weight average of the four category F1 scores in the text. The values 40.6, 30.6, 39.5 and 30.2 give 35.2. The runner's `overall.mean_f1` weights each question equally.
 - **Table 9** reports accuracy rounded to whole percentages. Compare `overall.accuracy` across all 500 questions. Use the M split for this comparison.
 
 ## Scope
 
 The [evaluation harness](eval/common.py) builds memory before answering questions. Each question gets a fresh Reasoner that can consult memory and the source transcript. The [live CLI](USAGE.md#live-session) runs the Memorizer in the background.
 
-The release includes the ARM implementation and two quality runners. The release omits the original logs and baseline sweeps. Cost measurements, ablations (Table 4), AgentMemoryBench streaming latency (Table 5), backbone sweep (Table 6), cumulative horizons (Table 7), memory audit (Table 10) and repeated judging on 30 fixed questions (Table 11) require separate artifacts or protocols. The [coding agent plugin](https://github.com/JiaweiWang-AI/ARM-Plugin) has its own runtime and can be tested [across sessions](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md#cross-session-check).
+This release provides the ARM quality evaluations above. Original logs and baseline sweeps are unavailable here. Cost measurements, ablations (Table 4), AgentMemoryBench streaming latency (Table 5), backbone sweep (Table 6), cumulative horizons (Table 7), memory audit (Table 10) and repeated judging on 30 fixed questions (Table 11) require separate artifacts or protocols. The [coding agent plugin](https://github.com/JiaweiWang-AI/ARM-Plugin) has its own runtime and can be tested [across sessions](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md#cross-session-check).

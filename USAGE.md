@@ -4,7 +4,7 @@
 
 ## Python quickstart
 
-Follow the [installation steps](README.md#python-quickstart) first. Run the examples from the repository root. If you unpacked a source archive, enter the directory containing `pyproject.toml` and run `uv sync --frozen --python 3.13`. Keep the [memory skill](skills/memorizer-memory) alongside `src/`.
+Run [the setup commands](README.md#python-quickstart) from the full source tree. Keep the [memory skill](skills/memorizer-memory) alongside `src/`. The first example works offline after installation.
 
 ## Trace one fact
 
@@ -23,29 +23,32 @@ arm_memory_command commit
 uv run --frozen arm --workspace "$work" show-memories
 ```
 
-Look for `E-0001` citing trajectory line 1 and `S-0001` citing `E-0001`. The two commits are separate. The [gate](skills/memorizer-memory/scripts/gate.py) can reject an invalid fact while the previously committed event remains.
+Look for `E-0001` citing trajectory line 1 and `S-0001` citing `E-0001`. The [gate](skills/memorizer-memory/scripts/gate.py) checks evidence links. You still need to read the source to verify the claim. Each commit is independent, so a rejected semantic update leaves the earlier episode in place.
 
 ## Live session
 
-Install [ripgrep](https://github.com/BurntSushi/ripgrep#installation) for the search commands in the agent prompts. The live CLI starts a Reasoner and a background Memorizer. Use an isolated environment. Agents can run local shell commands, read files and inherit environment variables. Model requests can transmit conversation content and incur charges.
-
-Provide `OPENAI_API_KEY` through your environment. Choose a tool-capable model supported by your account. For a compatible endpoint, set `OPENAI_BASE_URL` as well.
+Use the [quickstart `.env`](README.md#python-quickstart) in an isolated environment. The agents can run commands, inherit environment variables and send conversations to your provider. API charges may apply.
 
 ```bash
-export MEMORIZER_MODEL=openai:gpt-4o-mini
-uv run --frozen arm --workspace ../arm-live
+uv run --frozen arm
 ```
 
-1. Say “For this project we run tests with `make test`.” Check the memory file in a second terminal.
-2. Once recorded, say “We have switched to `uv run pytest`. The old command is obsolete.” Allow time for the background update.
-3. Type `exit`, restart with the same workspace and ask “How do I run tests?” Check both the answer and the saved sources. The model decides what to retain. Check `../arm-live/memory/Memories.md` before ending the first session. Stopping the loop can leave work pending.
+Try correcting a fact across turns.
+
+1. Say “For this project we run tests with `make test`.” Wait for the command to appear in [saved memory](#inspect-a-session).
+2. Say “We have switched to `uv run pytest`. The old command is obsolete.” Wait for an active fact with the new command. Check whether the old fact now points to it with `superseded_by`.
+3. Type `exit`, restart in the same folder and ask “How do I run tests?” Compare the answer with the saved evidence.
 
 ## Inspect a session
 
+Run these in a second terminal from the repository root. The example uses `../arm-demo`. To inspect another workspace, run `uv run --frozen arm --workspace PATH show-memories`. Use a fresh workspace for each project.
+
 ```bash
-uv run --frozen arm --workspace ../arm-live doctor
-uv run --frozen arm --workspace ../arm-live show-memories
+uv run --frozen arm doctor
+uv run --frozen arm show-memories
 ```
+
+`doctor` prepares the workspace and prints paths. It skips provider checks. `show-memories` prints the current file, which can be empty until the first write.
 
 | Path inside the workspace | What to look for |
 | --- | --- |
@@ -53,6 +56,12 @@ uv run --frozen arm --workspace ../arm-live show-memories
 | `memory/Memories.md` | Events, facts, status and evidence references |
 | `memory/diffs/latest.diff.md` | Most recent semantic update |
 | `memory/ledger/memory_ledger.jsonl` | Committed changes |
+
+### Troubleshooting
+
+- **Only echoes the prompt.** Check `MEMORIZER_MODEL`. An empty value starts the offline echo agent and prints `Reasoner placeholder`. ARM reads `.env` from the current directory. Exported variables take precedence.
+- **Memory stays empty.** Keep the CLI open. The model decides what to save. To inspect a run, start with `DEBUG=true uv run --frozen arm` and check `runtime/logs/` in the workspace. Logs may contain private data.
+- **A recent change is missing.** The background write can finish after the answer. Exiting can interrupt it, and overlapping turns can miss a change. Inspect `memory/Memories.md` directly.
 
 ## Python integration
 
@@ -81,51 +90,22 @@ Expected output is `Noted.` followed by `2 trajectory records`. This example exe
 
 ### Add the background loop
 
-In your own application, supply `my_agent` and the model settings from [Live session](#live-session). Use one session per conversation. The wrapper owns the turn history and sends a memory context message to your agent. If you want your agent to read the full file on demand, give it a tool that can read this workspace.
+In the [Python chat loop](README.md#use-arm-in-python), replace the `chat = ...` line with the following after constructing your LangChain agent as `my_agent`.
 
 ```python
-from pathlib import Path
-from memorizer_agent.agents import sessions as arm
-from memorizer_agent.config import build_chat_model, load_config
-from memorizer_agent.paths import WorkspacePaths
-
-paths = WorkspacePaths(Path("../agent-workspace").resolve())
-paths.ensure()
 chat = arm.ReasonerSession(paths, agent=my_agent)
-model = build_chat_model(load_config())
-loop = arm.BackgroundMemorizerLoop(arm.create_background_memorizer_plugin(paths, model))
-loop.start()
-try:
-    while text := input("> "):
-        print(chat.ask(text))
-finally:
-    loop.stop()
-    if loop.last_error:
-        print("Background update failed:", loop.last_error)
 ```
 
-Keep the loop alive until the update you need appears. `stop()` does not flush pending work. In overlapping turns, a commit made during a response can be marked as consumed before it reaches the Reasoner. Check the full memory file when a fact matters.
+Keep the model and worker setup for the background Memorizer. Use one session per conversation. The wrapper maintains turn history and sends memory context to your agent. To let it inspect the full evidence on demand, give it a tool that reads the workspace. Wait for any required write before `loop.stop()`.
 
 ## How ARM works
 
-The [interactive runtime](src/memorizer_agent/agents/sessions.py) records a trajectory while the Memorizer processes new turns. An episode records the decision to change a test command. A semantic entry captures which command is current. The [context injector](src/memorizer_agent/runtime/context.py) supplies recent changes on subsequent turns. The [evaluation runners](#evaluation) separate memory construction from question answering.
+The [runtime](src/memorizer_agent/agents/sessions.py) records a trajectory while the Memorizer processes new turns. An episode records the decision to change the test command. A semantic entry captures which command is current. The [context injector](src/memorizer_agent/runtime/context.py) supplies recent changes on subsequent turns.
 
 ## Evaluation
 
-Follow the [reproduction guide](REPRODUCING.md) from the repository root. Start with the data check. A single sample can involve many model calls.
-
-### LoCoMo
-
-[Get the data and run the LoCoMo evaluation](REPRODUCING.md#locomo). One sample is a conversation and all selected questions about it.
-
-### LongMemEval
-
-[Choose the split and run LongMemEval](REPRODUCING.md#longmemeval). Each sample contains one question with its history. Table 9 uses the M split.
-
-### Inspect results
-
-[Read predictions, inspect memory and compare scores](REPRODUCING.md#compare-with-the-paper). Keep the run directory private.
+Follow the [data checks](REPRODUCING.md#get-the-data) and run either [LoCoMo](REPRODUCING.md#locomo) or [LongMemEval](REPRODUCING.md#longmemeval). [Inspect predictions and compare scores](REPRODUCING.md#compare-with-the-paper).
 
 ### Evaluation scope
 
-The research runners use fixed histories. See the [release scope](REPRODUCING.md#scope) for the paper experiments that need separate protocols and the [plugin examples](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md) for live harnesses.
+The runners use fixed histories. See [experiment coverage](REPRODUCING.md#scope) for the protocols required by other paper tables and the [plugin examples](https://github.com/JiaweiWang-AI/ARM-Plugin/blob/main/examples/README.md) for live harnesses.
