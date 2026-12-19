@@ -1,0 +1,67 @@
+cff-version: 1.2.0
+message: "If you use ARM in your research, please cite our KDD 2027 paper."
+type: software
+title: "ARM: Asynchronous Reasoner-Memorizer Framework"
+authors:
+  - family-names: Wang
+    given-names: Jiawei
+    orcid: "https://orcid.org/0000-0002-6601-2958"
+  - family-names: Huang
+    given-names: Mianjia
+    orcid: "https://orcid.org/0009-0007-4786-6513"
+version: "0.1.0"
+license: MIT
+repository-code: "https://github.com/JiaweiWang-AI/ARM"
+url: "https://jiaweiwang-ai.github.io/ARM/"
+preferred-citation:
+  type: conference-paper
+  title: "Memory in the Background: Asynchronous Reasoner-Memorizer Framework for Long-Horizon Agents"
+  authors:
+    - family-names: Wang
+      given-names: Jiawei
+      orcid: "https://orcid.org/0000-0002-6601-2958"
+    - family-names: Huang
+      given-names: Mianjia
+      orcid: "https://orcid.org/0009-0007-4786-6513"
+    - family-names: Lv
+      given-names: Zheqi
+      orcid: "https://orcid.org/0000-0001-6529-8088"
+    - family-names: Le
+      given-names: Yuquan
+      orcid: "https://orcid.org/0000-0001-6283-9037"
+    - family-names: Fang
+      given-names: Junfeng
+      orcid: "https://orcid.org/0000-0002-3317-2103"
+    - family-names: Wang
+      given-names: Ziyuan
+      orcid: "https://orcid.org/0009-0006-2905-3677"
+    - family-names: Ma
+      given-names: Qiwei
+      orcid: "https://orcid.org/0009-0000-2382-1416"
+    - family-names: Yuan
+      given-names: Shaozu
+      orcid: "https://orcid.org/0000-0001-5084-7064"
+    - family-names: Li
+      given-names: Xueqi
+      orcid: "https://orcid.org/0000-0002-1477-9276"
+    - family-names: Quan
+      given-names: Zhe
+      orcid: "https://orcid.org/0000-0003-2669-9190"
+    - family-names: Chua
+      given-names: Tat-Seng
+      orcid: "https://orcid.org/0000-0001-6097-7807"
+  collection-title: "Proceedings of the 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.1"
+  conference:
+    name: "The 33rd ACM SIGKDD Conference on Knowledge Discovery and Data Mining"
+    city: San Jose
+    region: CA
+    country: US
+  publisher:
+    name: "Association for Computing Machinery"
+    city: New York
+    region: NY
+    country: US
+  year: 2027
+  isbn: "979-8-4007-3134-1"
+  doi: "10.1145/3862868.3871332"
+  url: "https://doi.org/10.1145/3862868.3871332"
