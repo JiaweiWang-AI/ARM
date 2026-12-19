@@ -4,8 +4,7 @@
 
 **Memory in the Background: Asynchronous Reasoner-Memorizer Framework for Long-Horizon Agents** · KDD 2027
 
-Jiawei Wang<sup>&#42;</sup>, Mianjia Huang, Zheqi Lv, Yuquan Le, Junfeng Fang, Ziyuan Wang, Qiwei Ma, Shaozu Yuan, Xueqi Li<sup>&#42;</sup>, Zhe Quan, Tat-Seng Chua<br>
-<sup>&#42;</sup>Corresponding authors
+Jiawei Wang, Mianjia Huang, Zheqi Lv, Yuquan Le, Junfeng Fang, Ziyuan Wang, Qiwei Ma, Shaozu Yuan, Xueqi Li, Zhe Quan, Tat-Seng Chua
 
 ARM lets an agent work on the next task while a second model updates long-term memory. The **Reasoner** acts, the **Memorizer** turns interactions into events and facts, and the **Harness** checks source links and passes changes back to the Reasoner.
 
