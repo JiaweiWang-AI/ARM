@@ -1,64 +1,62 @@
 # ARM: Asynchronous Reasoner-Memorizer
 
+[**Project**](https://jiaweiwang-ai.github.io/ARM/) · [**Interactive demo**](https://jiaweiwang-ai.github.io/ARM/#playground) · [**Quick start**](#python-quickstart) · [**Examples**](USAGE.md) · [**Evaluation**](#evaluation) · [**Coding agent plugin**](#coding-agent-plugin) · [**Citation**](#citation)
+
 **Memory in the Background: Asynchronous Reasoner-Memorizer Framework for Long-Horizon Agents** · KDD 2027
 
-Jiawei Wang<sup>*</sup>, Mianjia Huang, Zheqi Lv, Yuquan Le, Junfeng Fang, Ziyuan Wang, Qiwei Ma, Shaozu Yuan, Xueqi Li<sup>*</sup>, Zhe Quan, Tat-Seng Chua<br>
-<sup>*</sup>Corresponding authors
+Jiawei Wang<sup>&#42;</sup>, Mianjia Huang, Zheqi Lv, Yuquan Le, Junfeng Fang, Ziyuan Wang, Qiwei Ma, Shaozu Yuan, Xueqi Li<sup>&#42;</sup>, Zhe Quan, Tat-Seng Chua<br>
+<sup>&#42;</sup>Corresponding authors
 
-[**Project page**](https://jiaweiwang-ai.github.io/ARM/) · [**Interactive demo**](https://jiaweiwang-ai.github.io/ARM/#playground) · [**Results**](https://jiaweiwang-ai.github.io/ARM/#results) · [**Coding agent plugin**](https://github.com/JiaweiWang-AI/ARM-Plugin) · [**Citation**](#citation)
+ARM lets an agent work on the next task while a second model updates long-term memory. The **Reasoner** acts, the **Memorizer** turns interactions into events and facts, and the **Harness** checks source links and passes changes back to the Reasoner.
 
-ARM lets an agent keep working while a separate model updates its long-term memory. The **Reasoner** works on the current task. The **Memorizer** turns new interactions into events and facts. The **Harness** checks their source links and sends the Reasoner only what changed.
+[![Figure 2. The Reasoner answers a weather request while the Memorizer builds source-linked memories in the background.](assets/arm-architecture.png)](assets/arm-architecture.png)
 
-[![Figure 2. The Reasoner acts on working memory, the Memorizer builds episodic and semantic memories from the trajectory, and the Harness verifies sources and synchronizes changes.](assets/arm-architecture.png)](assets/arm-architecture.png)
-
-*Figure 2. Follow a weather query through the six steps in the [interactive demo](https://jiaweiwang-ai.github.io/ARM/#playground).*
+*Figure 2 from the paper. [Step through the example](https://jiaweiwang-ai.github.io/ARM/#playground).*
 
 ## Getting started
 
-Use the [Python implementation](#python-quickstart) for research or the [plugin](#coding-agent-plugin) for an existing coding agent. They run independently.
-
-### Coding agent plugin
-
-With Git, Node.js and npm installed, run these three lines in a trusted project to connect **Codex CLI**. We tested Node.js 24.24.0.
-
-```bash
-git clone https://github.com/JiaweiWang-AI/ARM-Plugin.git "$HOME/ARM-Plugin" &&
-npm --prefix "$HOME/ARM-Plugin" run setup &&
-node "$HOME/ARM-Plugin" install codex --scope workspace
-```
-
-Keep the checkout in place. In the local dashboard, configure the Memorizer model and API key. Run `node "$HOME/ARM-Plugin" ui --open` if needed. In Codex, review the project hooks with `/hooks`. The configured provider may receive conversation excerpts.
-
-**Try it.** Tell Codex “We run tests with `uv run pytest`.” Once the decision appears in `.arm/memories.md`, open a new session in the same project and ask “How do I run the tests?”
-
-[Claude Code and DSH NEXT](https://github.com/JiaweiWang-AI/ARM-Plugin#other-hosts) · [Upgrading and uninstalling](https://github.com/JiaweiWang-AI/ARM-Plugin#switching-from-an-earlier-install)
+| I want to… | Start here |
+| --- | --- |
+| Explore the paper's implementation | [Python quickstart](#python-quickstart) and [a local memory write](USAGE.md#trace-one-fact) |
+| Use my own Python agent | [Run the LangChain example](USAGE.md#python-integration) |
+| Evaluate ARM on conversation history | [LoCoMo and LongMemEval](USAGE.md#evaluation) |
+| Give Codex or Claude Code project memory | [Install ARM-Plugin](https://github.com/JiaweiWang-AI/ARM-Plugin#quick-start) |
 
 ### Python quickstart
 
-Install [uv](https://docs.astral.sh/uv/) and use Python 3.11 or later.
+Use [uv](https://docs.astral.sh/uv/) from a full checkout. The commands below use Python 3.13 and the committed dependency lockfile. For the offline check, start in a clean shell with no model configured.
 
 ```bash
 git clone https://github.com/JiaweiWang-AI/ARM.git
 cd ARM
-uv run arm --workspace ../arm-workspace
+uv sync --frozen --python 3.13
+printf 'hello\nexit\n' | uv run --frozen arm --workspace ../arm-workspace
 ```
 
-With no model configured, type `hello` and then `exit`. The placeholder echoes your input and records the exchange. To generate memories, set `OPENAI_API_KEY` in your environment, add `MEMORIZER_MODEL=openai:gpt-4o-mini` to `.env` and rerun the last command.
+Expect `Reasoner placeholder: hello`. This records a turn locally. To see a fact pass through the source checks without an API key, [trace one fact](USAGE.md#trace-one-fact). For automatic background updates, [configure a model](USAGE.md#live-session).
 
-> The Python agents can execute shell commands and inherit environment variables. Use an isolated workspace with only the credentials this run needs.
+> The live agents can execute shell commands and inherit credentials. Run in an isolated environment with a clean workspace and only the credentials you need.
 
-[Connect your own Python agent](USAGE.md#python-integration) · [Inspect stored memories](USAGE.md#inspect-a-session) · [How ARM works](USAGE.md#how-arm-works)
+### Coding agent plugin
+
+[ARM-Plugin](https://github.com/JiaweiWang-AI/ARM-Plugin) is a separate TypeScript application of ARM. Keep your existing coding agent, its tools and its model. After [one-time setup](https://github.com/JiaweiWang-AI/ARM-Plugin#first-install), run one command from the project you want Codex to remember.
+
+```bash
+node "$HOME/ARM-Plugin" install codex --scope workspace
+```
+
+For Claude Code, replace `codex` with `claude`. The plugin uses its own storage and model settings. Python evaluations run independently of the plugin.
 
 ## Evaluation
 
-The [evaluation guide](USAGE.md#evaluation) includes one-sample runs, dataset paths and scoring options.
+These two runners build memory from the supplied history, then answer questions independently. Start with [one sample](USAGE.md#evaluation) before running a full dataset.
 
-| Dataset | Runner | Metrics |
+| Dataset | Runner | Output |
 | --- | --- | --- |
 | [LoCoMo](https://github.com/snap-research/locomo) | [eval/locomo](eval/locomo/run.py) | Token F1 and BLEU-1 |
 | [LongMemEval](https://github.com/xiaowu0162/longmemeval) | [eval/longmemeval](eval/longmemeval/run.py) | Binary LLM-judge accuracy |
 
-The [paper results](https://jiaweiwang-ai.github.io/ARM/#results) also cover baselines, streaming and cumulative horizons. Those runners and the original logs are outside this repository.
+See [evaluation scope](USAGE.md#evaluation-scope) for the available protocols and [paper results](https://jiaweiwang-ai.github.io/ARM/#results) for the full set of comparisons.
 
 ## Citation
 

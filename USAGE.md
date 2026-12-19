@@ -1,42 +1,87 @@
-# ARM Python guide
+# ARM Python examples
 
-[Back to the project](README.md)
+[Overview](README.md) · [Trace one fact](#trace-one-fact) · [Live session](#live-session) · [Python integration](#python-integration) · [Evaluation](#evaluation)
 
 ## Python quickstart
 
-Run the research implementation with **Python 3.11+** and [uv](https://docs.astral.sh/uv/). No plugin installation is needed.
+Follow the [installation steps](README.md#python-quickstart) first. Run the examples from the repository root. If you unpacked a source archive, enter the directory containing `pyproject.toml` and run `uv sync --frozen --python 3.13`. Keep the [memory skill](skills/memorizer-memory) alongside `src/`.
+
+## Trace one fact
+
+**No API key required.** Start with no model in the environment or `.env`. This example records a user instruction, then calls the same memory commands the Memorizer uses. You supply the fact so you can inspect each write. The temporary workspace keeps line numbers and IDs predictable.
 
 ```bash
-git clone https://github.com/JiaweiWang-AI/ARM.git
-cd ARM
-uv run arm --workspace ../arm-workspace
+work=$(mktemp -d)
+printf 'Use uv run pytest for tests.\nexit\n' | uv run --frozen arm --workspace "$work"
+
+memory() { uv run --frozen python skills/memorizer-memory/scripts/memory.py "$@" --workspace "$work"; }
+memory inspect
+memory stage-episode --content "The user chose uv run pytest." --evidence trajectory.jsonl:L1
+memory commit
+memory stage-semantic --content "Run tests with uv run pytest." --episode E-0001 --status active
+memory commit
+uv run --frozen arm --workspace "$work" show-memories
 ```
 
-**Without a model**, type `hello` to see `Reasoner placeholder: hello`, then `exit`. This checks the CLI and records the exchange without generating memories.
+Look for `E-0001` citing trajectory line 1 and `S-0001` citing `E-0001`. The two commits are separate. The [gate](skills/memorizer-memory/scripts/gate.py) can reject an invalid fact while the previously committed event remains.
 
-**For a live session**, set `OPENAI_API_KEY` in your environment and select a tool-capable model. Add a line like this to `.env` in the repository root, then rerun the last command.
+## Live session
 
-```dotenv
-MEMORIZER_MODEL=openai:gpt-4o-mini
+The live CLI starts a Reasoner and a background Memorizer. Use an isolated environment. Agents can run local shell commands, read files and inherit environment variables. Model requests can transmit conversation content and incur charges.
+
+Provide `OPENAI_API_KEY` through your environment. Choose a tool-capable model supported by your account. For a compatible endpoint, set `OPENAI_BASE_URL` as well.
+
+```bash
+export MEMORIZER_MODEL=openai:gpt-4o-mini
+uv run --frozen arm --workspace ../arm-live
 ```
 
-For another OpenAI-compatible endpoint, set `OPENAI_BASE_URL` and replace `gpt-4o-mini` with your model ID.
-
-> [!IMPORTANT]
-> The Python agents can run local shell commands and inherit environment variables. Use an isolated environment with only the credentials needed for this run. Keep private data out of the workspace and use a fresh workspace for unrelated tasks.
+1. Say “For this project we run tests with `make test`.” Check the memory file in a second terminal.
+2. Once recorded, say “We have switched to `uv run pytest`. The old command is obsolete.” Allow time for the background update.
+3. Type `exit`, restart with the same workspace and ask “How do I run tests?” Check both the answer and the saved sources. The model decides what to retain.
 
 ## Inspect a session
 
 ```bash
-uv run arm --workspace ../arm-workspace doctor
-uv run arm --workspace ../arm-workspace show-memories
+uv run --frozen arm --workspace ../arm-live doctor
+uv run --frozen arm --workspace ../arm-live show-memories
 ```
 
-The workspace stores the raw interaction log in `data/trajectory/trajectory.jsonl`, the memory entries in `memory/Memories.md`, and semantic changes in `memory/diffs/latest.diff.md`.
+| Path inside the workspace | What to look for |
+| --- | --- |
+| `data/trajectory/trajectory.jsonl` | Original instructions and replies |
+| `memory/Memories.md` | Events, facts, status and evidence references |
+| `memory/diffs/latest.diff.md` | Most recent semantic update |
+| `memory/ledger/memory_ledger.jsonl` | Committed changes |
 
 ## Python integration
 
-Supply an existing `my_agent` whose `invoke({"messages": [...]})` returns a dictionary with a `messages` list ending in an assistant response. Run from the repository root with the live model configured.
+A [ReasonerSession](src/memorizer_agent/agents/sessions.py) wraps an agent with `invoke({"messages": [...]})`. The agent must return a mapping with a `messages` sequence containing its assistant response. Run this example locally with LangChain's fixed-response model to check the interface and trajectory.
+
+```bash
+uv run --frozen python - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from langchain.agents import create_agent
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from memorizer_agent.agents.sessions import ReasonerSession
+from memorizer_agent.paths import WorkspacePaths
+
+with TemporaryDirectory() as folder:
+    paths = WorkspacePaths(Path(folder))
+    paths.ensure()
+    agent = create_agent(model=FakeListChatModel(responses=["Noted."]), tools=[])
+    chat = ReasonerSession(paths, agent=agent)
+    print(chat.ask("Run tests with uv run pytest."))
+    print(len(paths.trajectory.read_text().splitlines()), "trajectory records")
+PY
+```
+
+Expected output is `Noted.` followed by `2 trajectory records`. This example exercises the foreground only.
+
+### Add the background loop
+
+In your own application, supply `my_agent` and the model settings from [Live session](#live-session). Use one session per conversation. The wrapper owns the turn history and sends a memory context message to your agent. If you want your agent to read the full file on demand, give it a tool that can read this workspace.
 
 ```python
 from pathlib import Path
@@ -48,62 +93,55 @@ paths = WorkspacePaths(Path("../agent-workspace").resolve())
 paths.ensure()
 chat = arm.ReasonerSession(paths, agent=my_agent)
 model = build_chat_model(load_config())
-plugin = arm.create_background_memorizer_plugin(paths, model)
-loop = arm.BackgroundMemorizerLoop(plugin)
+loop = arm.BackgroundMemorizerLoop(arm.create_background_memorizer_plugin(paths, model))
 loop.start()
 try:
     while text := input("> "):
         print(chat.ask(text))
 finally:
     loop.stop()
+    if loop.last_error:
+        print("Background update failed:", loop.last_error)
 ```
 
-Keep the loop running while the agent works. Stopping it does not guarantee that the last exchange has been processed.
+Keep the loop alive until the update you need appears. `stop()` does not flush pending work. In overlapping turns, a commit made during a response can be marked as consumed before it reaches the Reasoner. Check the full memory file when a fact matters.
 
 ## How ARM works
 
-Suppose your team switches its test command from `make test` to `uv run pytest`. ARM keeps the earlier decision for context while giving the agent the current command.
-
-| Memory layer | What happens in this example |
-| --- | --- |
-| Trajectory | Records both messages in order. |
-| Episodic | Links each decision to the conversation lines that support it. |
-| Semantic | Marks `make test` as superseded and `uv run pytest` as active. |
-| Working | Gives the Reasoner the new command and lets it look up why it changed. |
-
-In the [interactive runtime](src/memorizer_agent/agents/sessions.py), the Memorizer processes only new interactions. The [Harness](skills/memorizer-memory/scripts/gate.py) checks source links and commits events before the facts that cite them. The [context injector](src/memorizer_agent/runtime/context.py) passes semantic changes to the Reasoner.
+The [interactive runtime](src/memorizer_agent/agents/sessions.py) records a trajectory while the Memorizer processes new turns. An episode records the decision to change a test command. A semantic entry captures which command is current. The [context injector](src/memorizer_agent/runtime/context.py) supplies recent changes on subsequent turns. The [evaluation runners](#evaluation) separate memory construction from question answering.
 
 ## Evaluation
 
-Configure a live model and place the [LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/longmemeval) JSON file in `../datasets/`. Each command selects **one sample**, which may include many sessions and incur API charges.
+Start with the [live model settings](#live-session). Obtain the datasets from [LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/longmemeval). Save the JSON files at the paths below or adjust `--dataset`. Each example selects one sample, which can include many sessions and model calls.
+
+### LoCoMo
 
 ```bash
-uv run python -m eval.locomo.run \
+uv run --frozen python -m eval.locomo.run \
   --dataset ../datasets/locomo10.json \
   --run-name locomo-test --output-dir ../arm-results --limit 1
 ```
 
+The [runner](eval/locomo/run.py) reports token F1 and BLEU-1. For exact comparisons, check the [upstream category and stemming rules](https://github.com/snap-research/locomo/blob/main/task_eval/evaluation.py) against [this implementation](eval/common.py). Categories default to `1,2,3,4`. Use `--sample-ids` or `--categories` to narrow the run.
+
+### LongMemEval
+
 ```bash
-uv run python -m eval.longmemeval.run \
+uv run --frozen python -m eval.longmemeval.run \
   --dataset ../datasets/longmemeval_s_cleaned.json \
   --run-name long-test --output-dir ../arm-results --limit 1
 ```
 
-Both scripts build memory from the sample history before answering each question independently. The [LoCoMo runner](eval/locomo/run.py) reports token F1 and BLEU-1. The [LongMemEval runner](eval/longmemeval/run.py) reports binary LLM-judge accuracy. See the [scoring functions](eval/common.py) and [judge prompt](eval/longmemeval/prompts.py) for the exact rules.
+The [runner](eval/longmemeval/run.py) uses a [binary judge prompt](eval/longmemeval/prompts.py) across question types. The [upstream scorer](https://github.com/xiaowu0162/LongMemEval/blob/main/src/evaluation/evaluate_qa.py) has separate rules for some types, including a tolerance of one day for counts in temporal reasoning. Specify `--judge-model` to override the default agent model. Use `--question-ids` or `--question-types` to select questions.
 
-These are general ARM evaluation scripts. The full baseline suite, AgentMemoryBench streaming runner, cumulative-horizon experiments, and original logs are outside the scope of these scripts. See the [paper results](https://jiaweiwang-ai.github.io/ARM/#results) for those comparisons.
+### Inspect results
 
-<details>
-<summary>Options and output files</summary>
+Look for `summary.json`, `samples/` and `workspaces/` under `../arm-results/<benchmark>/<run-name>/`. Check the selected IDs, stored evidence, predictions and [scoring rules](eval/common.py) before interpreting a score. Keep data, model outputs and debug logs private.
 
-| Scope | Options |
-| --- | --- |
-| Both | `--model`, `--session-batch-size`, `--qa-workers`, `--limit`, `--resume` |
-| LoCoMo | `--categories 1,2,3,4` (default), `--sample-ids` |
-| LongMemEval | `--question-types`, `--question-ids`, `--sample-workers`, `--judge-model` (defaults to the agent model) |
+Remove `--limit 1` for a full run. Use a fresh `--run-name` when settings or data change. Use `--resume` only to continue an identical configuration. Both modules accept `--help`, `--model`, `--session-batch-size` and `--qa-workers`.
 
-Remove `--limit 1` for the full dataset and choose a new `--run-name`. Use `--resume` only with unchanged data and settings. Run either module with `--help` to see all options.
+### Evaluation scope
 
-The examples write `summary.json`, `samples/`, and `workspaces/` under `../arm-results/<benchmark>/<run-name>/`. If you omit `--output-dir`, the default is `eval/results/`. Keep outputs private, including trajectories, reference answers, model responses, and any additional logs enabled with `DEBUG=true`.
+Both runners build memory from the supplied history before answering questions independently. Record the exact model, judge, provider settings, dataset version and command for your run. The defaults alone do not specify all decoding settings used in the paper.
 
-</details>
+The release covers the core implementation and these two ARM runners. It excludes the original logs, baseline and ablation sweeps, AgentMemoryBench streaming timings, cumulative H5–H100 runs and fixed-question repeat-judge experiments. A one-sample run checks the pipeline. It cannot reproduce the full [paper results](https://jiaweiwang-ai.github.io/ARM/#results).
